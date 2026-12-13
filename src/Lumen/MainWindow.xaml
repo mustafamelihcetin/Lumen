@@ -28,14 +28,14 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="#1AFFFFFF" />
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource CaptionHover}" />
                             </Trigger>
                             <MultiTrigger>
                                 <MultiTrigger.Conditions>
                                     <Condition Property="IsMouseOver" Value="True" />
                                     <Condition Property="Tag" Value="close" />
                                 </MultiTrigger.Conditions>
-                                <Setter TargetName="Bg" Property="Background" Value="#C42B1C" />
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource CaptionCloseHover}" />
                                 <Setter Property="Foreground" Value="White" />
                             </MultiTrigger>
                             <Trigger Property="IsPressed" Value="True">
@@ -168,19 +168,11 @@
                                         <Trigger SourceName="Compare" Property="IsPressed" Value="True">
                                             <Setter TargetName="BeforeLayer" Property="Visibility" Value="Visible" />
                                         </Trigger>
+                                        <!-- Tools show for the pointer and for the keyboard alike, instantly (a frequent interaction). -->
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Trigger.EnterActions>
-                                                <BeginStoryboard>
-                                                    <Storyboard><DoubleAnimation Storyboard.TargetName="Tools" Storyboard.TargetProperty="Opacity" To="1" Duration="{StaticResource Quick}" /></Storyboard>
-                                                </BeginStoryboard>
-                                            </Trigger.EnterActions>
-                                            <Trigger.ExitActions>
-                                                <BeginStoryboard>
-                                                    <Storyboard><DoubleAnimation Storyboard.TargetName="Tools" Storyboard.TargetProperty="Opacity" To="0" Duration="{StaticResource Quick}" /></Storyboard>
-                                                </BeginStoryboard>
-                                            </Trigger.ExitActions>
+                                            <Setter TargetName="Tools" Property="Opacity" Value="1" />
                                         </Trigger>
-                                        <Trigger SourceName="Tools" Property="IsKeyboardFocusWithin" Value="True">
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                             <Setter TargetName="Tools" Property="Opacity" Value="1" />
                                         </Trigger>
                                     </DataTemplate.Triggers>
@@ -342,7 +334,7 @@
         </Border>
 
         <!-- Scrim behind the sidebar when it floats over a narrow window -->
-        <Border x:Name="Scrim" Grid.ColumnSpan="2" Background="#66000000" Visibility="Collapsed" Panel.ZIndex="2" MouseDown="OnScrimDown" />
+        <Border x:Name="Scrim" Grid.ColumnSpan="2" Background="{StaticResource ScrimMedium}" Visibility="Collapsed" Panel.ZIndex="2" MouseDown="OnScrimDown" />
 
         <!-- Main -->
         <Border x:Name="Main" Grid.Column="1" Background="{DynamicResource LayerFillColorDefaultBrush}"
@@ -532,7 +524,7 @@
 
         <!-- Drop zone -->
         <Border x:Name="DropZone" Grid.ColumnSpan="2" Panel.ZIndex="5" Margin="12" CornerRadius="{StaticResource RadiusLarge}" Visibility="Collapsed"
-                Background="#E0100E0B" BorderBrush="{StaticResource Brand}" BorderThickness="2" IsHitTestVisible="False">
+                Background="{StaticResource DropFill}" BorderBrush="{StaticResource Brand}" BorderThickness="2" IsHitTestVisible="False">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                 <TextBlock Style="{StaticResource Icon}" FontSize="40" Text="&#xEB9F;" Foreground="White" />
                 <TextBlock Text="Fotoğrafı bırak" FontSize="20" FontWeight="SemiBold" Foreground="White" Margin="0,14,0,0" HorizontalAlignment="Center" />
@@ -540,7 +532,8 @@
         </Border>
 
         <!-- Paint a region -->
-        <Grid x:Name="PaintLayer" Grid.ColumnSpan="2" Panel.ZIndex="6" Visibility="Collapsed" Background="#D9000000">
+        <Grid x:Name="PaintLayer" Grid.ColumnSpan="2" Panel.ZIndex="6" Visibility="Collapsed" Background="{StaticResource ScrimStrong}"
+              KeyboardNavigation.TabNavigation="Cycle">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -552,17 +545,18 @@
                 </Grid>
             </Viewbox>
             <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,28">
-                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,16,0" Text="Değişecek yeri boya" />
+                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,16,0" Text="Değişecek yeri boya · Esc: vazgeç"
+                           ToolTip="Fare kullanmadan da olur: isteğine &quot;sadece arka planı…&quot; gibi yazman yeter." />
                 <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,6,0" Text="Fırça" />
                 <Slider x:Name="BrushSize" Width="140" Minimum="1" Maximum="12" Value="4" VerticalAlignment="Center" ValueChanged="OnBrushSize" />
                 <Button Style="{StaticResource SoftButton}" Margin="16,0,0,0" Click="OnPaintClear" Content="Temizle" />
                 <Button Style="{StaticResource SoftButton}" Margin="8,0,0,0" Click="OnPaintCancel" Content="Vazgeç" />
-                <Button Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="OnPaintDone" Content="Tamam" />
+                <Button x:Name="PaintDone" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="OnPaintDone" Content="Tamam" />
             </StackPanel>
         </Grid>
 
         <!-- Confirm -->
-        <Grid x:Name="Confirm" Grid.ColumnSpan="2" Panel.ZIndex="6" Visibility="Collapsed" Background="#59000000">
+        <Grid x:Name="Confirm" Grid.ColumnSpan="2" Panel.ZIndex="6" Visibility="Collapsed" Background="{StaticResource ScrimLight}">
             <Border Width="400" CornerRadius="{StaticResource RadiusLarge}" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center"
                     Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <StackPanel>

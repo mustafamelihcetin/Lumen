@@ -16,11 +16,25 @@ public partial class App : Application
             return;
         }
         KillWithParent.Join();
+        // Windows "show animations" off: no entrances, no pulsing, no slides. Same layout, nothing moves.
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            Resources["Quick"] = new Duration(TimeSpan.Zero);
+            Resources["Rise"] = new Style(typeof(FrameworkElement));
+            Resources["Pulse"] = new Style(typeof(System.Windows.Controls.Border))
+            {
+                Setters =
+                {
+                    new Setter(System.Windows.Controls.Border.CornerRadiusProperty, new CornerRadius(14)),
+                    new Setter(System.Windows.Controls.Border.BackgroundProperty, new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF))),
+                },
+            };
+        }
         // Never close on an unexpected error: keep the window, tell the user, keep their work.
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = true;
-            if (MainWindow is MainWindow w) w.ShowToast("Bir şey ters gitti ama Lumen açık kaldı: " + args.Exception.Message);
+            if (MainWindow is MainWindow w) w.ShowToast("Bu işlem tamamlanamadı; Lumen açık ve sohbetin yerinde. Tekrar dene, sürerse Lumen'i kapatıp aç.");
         };
         base.OnStartup(e);
     }
