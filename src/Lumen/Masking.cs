@@ -99,6 +99,11 @@ static class Masking
         }
         else Array.Fill(mask, (byte)255);
 
+        // Detail transfer (frequency separation): where the edit kept the structure (a recolor, relight, night), the fine layer
+        // (pores, fabric, hair) comes from the original and only tone and light from the model. Where the structure changed
+        // (a new object), the two fine layers disagree and the model's own detail is kept.
+        TransferDetail(a, b, mask, w, h);
+
         // Grain: how much fine noise the original has that the new pixels lack, added back as natural luma grain.
         var add = Math.Sqrt(Math.Max(0, Math.Pow(Noise(a, w, h), 2) - Math.Pow(Noise(b, w, h), 2)));
         var rng = new Random(7);
@@ -119,6 +124,56 @@ static class Masking
         using var ms = new MemoryStream();
         enc.Save(ms);
         return ms.ToArray();
+    }
+
+    static void TransferDetail(byte[] a, byte[] b, byte[] mask, int w, int h)
+    {
+        int n = w * h;
+        var yo = new float[n]; var ye = new float[n];
+        for (var i = 0; i < n; i++)
+        {
+            yo[i] = (a[i * 4] * 29 + a[i * 4 + 1] * 150 + a[i * 4 + 2] * 77) / 256f;
+            ye[i] = (b[i * 4] * 29 + b[i * 4 + 1] * 150 + b[i * 4 + 2] * 77) / 256f;
+        }
+        var detail = Math.Max(1, Math.Max(w, h) / 900);           // fine layer: below a few pixels
+        var hpO = Sub(yo, BlurF(yo, w, h, detail)); var hpE = Sub(ye, BlurF(ye, w, h, detail));
+        var win = Math.Max(4, Math.Max(w, h) / 200);              // how alike the fine layers are, locally
+        var oe = new float[n]; var oo = new float[n]; var ee = new float[n];
+        for (var i = 0; i < n; i++) { oe[i] = hpO[i] * hpE[i]; oo[i] = hpO[i] * hpO[i]; ee[i] = hpE[i] * hpE[i]; }
+        oe = BlurF(oe, w, h, win); oo = BlurF(oo, w, h, win); ee = BlurF(ee, w, h, win);
+        for (var i = 0; i < n; i++)
+        {
+            if (mask[i] == 0) continue;
+            var corr = oe[i] / MathF.Sqrt(oo[i] * ee[i] + 4f);
+            var k = Math.Clamp((corr - 0.35f) / 0.35f, 0f, 1f);  // 0 = structure changed, 1 = same structure
+            if (k <= 0) continue;
+            var delta = k * (hpO[i] - hpE[i]);                     // swap the model's fine layer for the original's
+            for (var c = 0; c < 3; c++) b[i * 4 + c] = (byte)Math.Clamp(b[i * 4 + c] + delta, 0, 255);
+        }
+    }
+
+    static float[] Sub(float[] x, float[] y) { var z = new float[x.Length]; for (var i = 0; i < x.Length; i++) z[i] = x[i] - y[i]; return z; }
+
+    /// <summary>Separable box blur on floats, twice (close to a Gaussian).</summary>
+    static float[] BlurF(float[] src, int w, int h, int r)
+    {
+        var x = (float[])src.Clone(); var t = new float[x.Length];
+        for (var pass = 0; pass < 2; pass++)
+        {
+            for (var y = 0; y < h; y++)
+            {
+                float sum = 0; var row = y * w;
+                for (var k = -r; k <= r; k++) sum += x[row + Math.Clamp(k, 0, w - 1)];
+                for (var c = 0; c < w; c++) { t[row + c] = sum / (2 * r + 1); sum += x[row + Math.Min(c + r + 1, w - 1)] - x[row + Math.Max(c - r, 0)]; }
+            }
+            for (var c = 0; c < w; c++)
+            {
+                float sum = 0;
+                for (var k = -r; k <= r; k++) sum += t[Math.Clamp(k, 0, h - 1) * w + c];
+                for (var y = 0; y < h; y++) { x[y * w + c] = sum / (2 * r + 1); sum += t[Math.Min(y + r + 1, h - 1) * w + c] - t[Math.Max(y - r, 0) * w + c]; }
+            }
+        }
+        return x;
     }
 
     static byte[] Luma(byte[] px, int n)
