@@ -51,10 +51,12 @@ static class Pictures
     }
 
     /// <summary>A painted region keeps everything outside it exactly as in the original.</summary>
-    public static IReadOnlyList<byte[]> LimitTo(IReadOnlyList<byte[]> pictures, string? source, string? maskPath) =>
-        source is null || maskPath is null || !File.Exists(source) || !File.Exists(maskPath)
-            ? pictures
-            : [.. pictures.Select(p => Masking.Composite(source, p, maskPath))];
+    public static IReadOnlyList<byte[]> LimitTo(IReadOnlyList<byte[]> pictures, string? source, string? maskPath, bool autoKeep = false)
+    {
+        if (source is null || !File.Exists(source)) return pictures;
+        if (maskPath is not null && File.Exists(maskPath)) return [.. pictures.Select(p => Masking.Composite(source, p, maskPath))];
+        return [.. pictures.Select(p => Masking.Finish(source, p, autoKeep))];
+    }
 
     /// <summary>GPU use by something else (a game, a video editor) right before we start, in percent; 0 if unknown.</summary>
     public static int OtherGpuLoad()

@@ -62,6 +62,91 @@ static class Masking
         return result;
     }
 
+    /// <summary>
+    /// Finishes an edit against its original. Local edit: finds what really changed, keeps every other pixel of the original
+    /// (its own texture, at its own size) and blends the change in with a soft edge. Any edit: puts the original's grain
+    /// and fine texture back on the new pixels, so they do not look smoother than the photo around them. Any thread.
+    /// </summary>
+    public static byte[] Finish(string originalPath, byte[] edited, bool autoKeep)
+    {
+        var orig = Load(File.ReadAllBytes(originalPath), null, null);
+        int w = orig.PixelWidth, h = orig.PixelHeight, n = w * h;
+        var a = Pixels(orig);
+        var b = Pixels(Load(edited, w, h));
+
+        var mask = new byte[n];
+        if (autoKeep)
+        {
+            // Compare strongly softened copies: stars, grain and tiny shifts must not count as change, only real objects.
+            var da = Luma(a, n); var db = Luma(b, n);
+            var soft = Math.Max(3, Math.Max(w, h) / 160);
+            Feather(da, w, h, soft); Feather(db, w, h, soft);
+            for (var i = 0; i < n; i++) mask[i] = Math.Abs(da[i] - db[i]) > 10 ? (byte)255 : (byte)0;
+            // Opening: scattered small changes vanish, solid regions (the edited object) stay.
+            var open = Math.Max(4, Math.Max(w, h) / 90);
+            Feather(mask, w, h, open);
+            var changed = 0;
+            for (var i = 0; i < n; i++) { mask[i] = mask[i] > 150 ? (byte)255 : (byte)0; if (mask[i] != 0) changed++; }
+            // Mostly changed, or nothing solid found: it is really a new picture, so take it whole.
+            if (changed > n * 0.6 || changed < n * 0.002) Array.Fill(mask, (byte)255);
+            else
+            {
+                var grow = Math.Max(4, Math.Max(w, h) / 100);
+                Feather(mask, w, h, grow);                                   // reach past the object's edge
+                for (var i = 0; i < n; i++) mask[i] = mask[i] > 6 ? (byte)255 : (byte)0;
+                Feather(mask, w, h, Math.Max(3, grow / 2));                  // soft seam
+            }
+        }
+        else Array.Fill(mask, (byte)255);
+
+        // Grain: how much fine noise the original has that the new pixels lack, added back as natural luma grain.
+        var add = Math.Sqrt(Math.Max(0, Math.Pow(Noise(a, w, h), 2) - Math.Pow(Noise(b, w, h), 2)));
+        var rng = new Random(7);
+        for (var i = 0; i < n; i++)
+        {
+            var m = mask[i] / 255.0;
+            if (m <= 0) continue;
+            var g = add > 0.2 ? Gauss(rng) * add : 0;
+            for (var c = 0; c < 3; c++)
+            {
+                var v = Math.Clamp(b[i * 4 + c] + g, 0, 255);
+                a[i * 4 + c] = (byte)Math.Round(a[i * 4 + c] * (1 - m) + v * m);
+            }
+        }
+        var result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, a, w * 4);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(result));
+        using var ms = new MemoryStream();
+        enc.Save(ms);
+        return ms.ToArray();
+    }
+
+    static byte[] Luma(byte[] px, int n)
+    {
+        var y = new byte[n];
+        for (var i = 0; i < n; i++) y[i] = (byte)((px[i * 4] * 29 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 77) >> 8);
+        return y;
+    }
+
+    /// <summary>Fine-noise level: the spread of luma around its 3×3 mean, measured robustly (median absolute deviation).</summary>
+    static double Noise(byte[] px, int w, int h)
+    {
+        var y = Luma(px, w * h);
+        var hist = new int[256];
+        for (var r = 1; r < h - 1; r += 2)
+            for (var c = 1; c < w - 1; c += 2)
+            {
+                var i = r * w + c;
+                var mean = (y[i - w - 1] + y[i - w] + y[i - w + 1] + y[i - 1] + y[i + 1] + y[i + w - 1] + y[i + w] + y[i + w + 1]) / 8.0;
+                hist[Math.Min(255, (int)Math.Abs(y[i] - mean))]++;
+            }
+        long total = hist.Sum(), seen = 0;
+        for (var k = 0; k < 256; k++) { seen += hist[k]; if (seen * 2 >= total) return k * 1.4826; }
+        return 0;
+    }
+
+    static double Gauss(Random r) => Math.Sqrt(-2 * Math.Log(1 - r.NextDouble())) * Math.Cos(2 * Math.PI * r.NextDouble());
+
     /// <summary>Saves painted strokes as a white-on-black mask at the photo's own size.</summary>
     public static void SaveMask(System.Windows.Ink.StrokeCollection strokes, double canvasWidth, double canvasHeight, int width, int height, string path)
     {
