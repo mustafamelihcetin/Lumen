@@ -1,5 +1,67 @@
+# Build output and installers
 bin/
 obj/
 artifacts/
-*.user
+publish/
+TestResults/
+*.exe
+*.msi
+*.zip
+
+# IDE and tool state
 .vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+.claude/
+.serena/
+CLAUDE.local.md
+*.local.json
+*.local.md
+
+# Secrets and signing keys: never in the repo
+.env
+.env.*
+*.pfx
+*.p12
+*.snk
+*.key
+*.pem
+*.cer
+secrets.json
+credentials*.json
+
+# User data Lumen writes (it lives in %LOCALAPPDATA%\Lumen; never copy it here)
+Sessions/
+Photos/
+Gallery/
+Temporary/
+settings.json
+understood.json
+
+# Logs, dumps and scratch
+*.log
+*.dmp
+*.tmp
+*.bak
+scratch/
+tmp/
+
+# Model weights and pictures outside the app's own assets
+*.safetensors
+*.ckpt
+*.pth
+*.gguf
+*.png
+*.jpg
+*.jpeg
+*.webp
+!src/Lumen/Assets/*.png
+!src/Lumen/Assets/*.ico
+
+# OS files
+Thumbs.db
+desktop.ini
+.DS_Store
