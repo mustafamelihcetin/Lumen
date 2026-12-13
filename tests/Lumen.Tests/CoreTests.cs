@@ -296,4 +296,28 @@ public class OptionTests
         Assert.Equal("InvertMask", (string?)g["72"]!["class_type"]);
         Assert.Equal("72", (string?)g["73"]!["inputs"]!["alpha"]![0]);
     }
+
+    [Fact]
+    public void Keep_MatchesTheKindOfEdit()
+    {
+        Assert.Contains("pose, framing, lighting", Prompting.Keep(false));
+        Assert.DoesNotContain("pose, framing, lighting", Prompting.Keep(true));
+        Assert.Contains("relight", Prompting.Keep(true));
+        Assert.True(Prompting.IsScene("SCENE")); Assert.False(Prompting.IsScene("LOCAL"));
+    }
+
+    [Fact]
+    public void SceneEdit_DropsTheOldPose()
+    {
+        var t = Prompting.SceneEdit("he looks through a telescope at night.", "Taking a mirror selfie");
+        Assert.Contains("no longer taking a mirror selfie", t);
+        Assert.DoesNotContain("no longer", Prompting.SceneEdit("x", ""));
+    }
+
+    [Fact]
+    public void PutInto_UsesTheSceneAsImageOne()
+    {
+        Assert.StartsWith("Edit image 1. Image 2 is a reference.", Prompting.PutInto("at night"));
+        Assert.True(Prompting.IsInto("INTO")); Assert.False(Prompting.IsInto("EDIT")); Assert.False(Prompting.IsInto("INTO or EDIT"));
+    }
 }
