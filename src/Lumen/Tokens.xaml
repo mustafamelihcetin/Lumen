@@ -24,6 +24,15 @@
         <GradientStop Color="#B3823F" Offset="1" />
     </LinearGradientBrush>
     <SolidColorBrush x:Key="BrandSolid" Color="#E0B46E" />
+
+    <!-- Overlays: one ramp of black, from a light dim to a near-full cover. -->
+    <SolidColorBrush x:Key="ScrimLight" Color="#59000000" />
+    <SolidColorBrush x:Key="ScrimMedium" Color="#66000000" />
+    <SolidColorBrush x:Key="ScrimStrong" Color="#D9000000" />
+    <SolidColorBrush x:Key="DropFill" Color="#E0100E0B" />
+    <!-- Caption buttons follow Windows: a faint hover, and the system red for close. -->
+    <SolidColorBrush x:Key="CaptionHover" Color="#1AFFFFFF" />
+    <SolidColorBrush x:Key="CaptionCloseHover" Color="#C42B1C" />
     <SolidColorBrush x:Key="OnBrand" Color="#1A1408" />
     <SolidColorBrush x:Key="Success" Color="#4CC38A" />
     <SolidColorBrush x:Key="Caution" Color="#F2A93B" />
