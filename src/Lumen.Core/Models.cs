@@ -110,7 +110,7 @@ public sealed class ModelDownloader(string modelsRoot)
         using var r = await http.SendAsync(new HttpRequestMessage(HttpMethod.Head, url), ct);
         var size = r.Headers.TryGetValues("X-Linked-Size", out var s) ? long.Parse(s.First()) : r.Content.Headers.ContentLength ?? 0;
         var sha = r.Headers.TryGetValues("X-Linked-ETag", out var e) ? e.First().Trim('"') : null;
-        if (size <= 0) throw new ComfyException("Model sunucusuna ulaşılamadı.");
+        if (size <= 0) throw new ComfyException("Model sunucusuna ulaşılamadı. İnternet bağlantını kontrol edip \"Devam et\"e bas.");
         return (size, sha is { Length: 64 } ? sha : null);
     }
 

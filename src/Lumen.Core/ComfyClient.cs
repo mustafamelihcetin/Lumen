@@ -40,7 +40,7 @@ public sealed class ComfyClient : IDisposable
         form.Add(new StringContent(UploadFolder), "subfolder");
         form.Add(new StringContent("input"), "type");
         using var r = await http.PostAsync("upload/image", form, ct);
-        if (!r.IsSuccessStatusCode) throw new ComfyException("Fotoğraf motora aktarılamadı.");
+        if (!r.IsSuccessStatusCode) throw new ComfyException("Fotoğraf motora aktarılamadı. Fotoğrafı yeniden ekleyip tekrar dene.");
         var n = JsonNode.Parse(await r.Content.ReadAsStringAsync(ct));
         var sub = (string?)n?["subfolder"];
         return string.IsNullOrEmpty(sub) ? (string)n!["name"]! : $"{sub}/{(string)n!["name"]!}";
@@ -77,7 +77,7 @@ public sealed class ComfyClient : IDisposable
             await Task.Delay(250, ct);
             var h = JsonNode.Parse(await http.GetStringAsync($"history/{id}", ct))?[id];
             var status = (string?)h?["status"]?["status_str"];
-            if (status == "error") throw new ComfyException("Tarif okunamadı.");
+            if (status == "error") throw new ComfyException("İsteğin anlaşılamadı. \"Yeniden çiz\" ile tekrar dene.");
             if (status is not null)
             {
                 await ForgetAsync(id);
@@ -92,7 +92,7 @@ public sealed class ComfyClient : IDisposable
         using var resp = await http.PostAsync("prompt", new StringContent(body, Encoding.UTF8, "application/json"), ct);
         var text = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode) throw new ComfyException(Explain(text));
-        return JsonNode.Parse(text)?["prompt_id"]?.GetValue<string>() ?? throw new ComfyException("Motor isteği kabul etmedi.");
+        return JsonNode.Parse(text)?["prompt_id"]?.GetValue<string>() ?? throw new ComfyException("Motor isteği kabul etmedi. \"Yeniden çiz\" ile tekrar dene. Sürerse Lumen'i kapatıp aç.");
     }
 
     /// <summary>Runs a graph and returns its pictures. Progress goes from 0 to 1.</summary>
@@ -117,7 +117,7 @@ public sealed class ComfyClient : IDisposable
 
         var history = JsonNode.Parse(await http.GetStringAsync($"history/{id}", ct))?[id];
         var images = history?["outputs"]?[Graph.OutputNode]?["images"]?.AsArray()
-                     ?? throw new ComfyException("Motor görsel döndürmedi.");
+                     ?? throw new ComfyException("Motor görsel döndürmedi. \"Yeniden çiz\" ile tekrar dene.");
         var result = new List<byte[]>();
         foreach (var img in images)
         {
@@ -155,7 +155,7 @@ public sealed class ComfyClient : IDisposable
             {
                 r = await ws.ReceiveAsync(buffer, ct);
                 if (r.MessageType == WebSocketMessageType.Close)
-                    throw new ComfyException("Motorla bağlantı koptu.");
+                    throw new ComfyException("Motorla bağlantı koptu. Lumen motoru yeniden başlatıyor; birazdan tekrar dene.");
                 message.Write(buffer, 0, r.Count);
             } while (!r.EndOfMessage);
 
@@ -183,7 +183,7 @@ public sealed class ComfyClient : IDisposable
                 case "execution_success":
                     return;
                 case "execution_error":
-                    throw new ComfyException("Görsel üretilemedi: " + ((string?)data!["exception_message"] ?? "bilinmeyen hata").Trim());
+                    throw new ComfyException("Görsel çizilemedi. \"Yeniden çiz\" ile tekrar dene. Sürerse Lumen'i kapatıp aç. (Ayrıntı: " + ((string?)data!["exception_message"] ?? "bilinmiyor").Trim() + ")");
                 case "execution_interrupted":
                     throw new OperationCanceledException();
             }

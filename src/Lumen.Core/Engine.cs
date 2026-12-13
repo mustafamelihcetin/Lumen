@@ -66,7 +66,7 @@ public sealed class Engine : IDisposable
         foreach (var a in Arguments(main)) psi.ArgumentList.Add(a);
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
 
-        own = Process.Start(psi) ?? throw new ComfyException("Motor başlatılamadı.");
+        own = Process.Start(psi) ?? throw new ComfyException("Motor başlatılamadı. Lumen'i kapatıp yeniden aç.");
 
         own.OutputDataReceived += (_, e) => Keep(e.Data);
         own.ErrorDataReceived += (_, e) => Keep(e.Data);
@@ -120,11 +120,11 @@ public sealed class Engine : IDisposable
         while (DateTime.UtcNow < until)
         {
             if (own is { HasExited: true })
-                throw new ComfyException("Motor açılırken kapandı." + LastLine());
+                throw new ComfyException("Motor açılırken kapandı. Lumen'i kapatıp yeniden aç; sürerse Comfy Desktop'ı bir kez açıp kapat." + Detail());
             if (await client.IsUpAsync(ct)) return;
             await Task.Delay(700, ct);
         }
-        throw new ComfyException("Motor zamanında açılmadı." + LastLine());
+        throw new ComfyException("Motor zamanında açılmadı. Lumen'i kapatıp yeniden aç; bilgisayar yeni açıldıysa bir dakika bekle." + Detail());
     }
 
     void Keep(string? line)
@@ -132,6 +132,8 @@ public sealed class Engine : IDisposable
         if (string.IsNullOrWhiteSpace(line)) return;
         lock (tail) { tail.Enqueue(line); while (tail.Count > 20) tail.Dequeue(); }
     }
+
+    string Detail() => LastLine() is { Length: > 0 } l ? " (Ayrıntı: " + l.Trim() + ")" : "";
 
     string LastLine()
     {
