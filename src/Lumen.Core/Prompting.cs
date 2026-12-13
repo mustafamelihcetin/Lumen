@@ -31,6 +31,7 @@ public static partial class Prompting
         "Translate the image request into one English image prompt, then add visual detail.\n" +
         "Rules: translate every word; keep only people's proper names exactly as written, letter for letter. Keep every subject, count, action and place. " +
         "Translate idioms by meaning (Turkish 'altın saat' = golden hour, 'gün batımı' = sunset). " +
+        "Colors and places exactly: lacivert = navy blue, bordo = burgundy, haki = khaki, eflatun = lilac; Trakya = Thrace, Ege = the Aegean coast, Karadeniz = the Black Sea coast, Kapadokya = Cappadocia. " +
         "If the request is already English, keep its wording. " +
         "After the faithful translation, add lighting, setting, composition and style only where the request leaves them open. " +
         "One paragraph, under 90 words, no quotes, no notes.\n\n" +
@@ -43,15 +44,59 @@ public static partial class Prompting
     public static string WithRefs(string instruction, int refs) => refs == 0 ? instruction :
         "Edit image 1. " + string.Join(" ", Enumerable.Range(2, refs).Select(i => $"Image {i} is a reference.")) + " " + instruction;
 
+    /// <summary>Only the change, in English. What to keep is added in code (<see cref="Keep"/>), matched to the kind of edit.</summary>
     public static string Edit(string request) =>
-        "Rewrite the user's request about their photo as one precise English image-editing instruction.\n" +
-        "Rules: translate every word into English and say exactly what to change, faithfully. Keep only people's proper names as written. " +
-        "Translate idioms by meaning. If the request changes the time of day, the weather or the light, relight the whole scene consistently, " +
-        "the main subject included. Then add: 'Keep everything else exactly as in the photo: the same people, faces, identity, pose, framing " +
-        "and composition. Keep it a real photograph with natural skin and material texture, no smoothing, no artificial look.' " +
-        "Turkish suffixes belong to ordinary words (tilkiye = to the fox, kediyi = the cat); a word is a name only if it names a person. " +
-        "No quotes, no notes.\n\n" +
+        "Rewrite the user's request about their photo as one precise English image-editing instruction that says only what should change.\n" +
+        "Rules: translate every word into English, faithfully and completely; keep every requested detail. Keep only people's proper names as written. " +
+        "Translate idioms by meaning. Turkish suffixes belong to ordinary words (tilkiye = to the fox, kediyi = the cat); a word is a name only if it names a person. " +
+        "Colors and places exactly: lacivert = navy blue, bordo = burgundy, haki = khaki, eflatun = lilac, gri = gray, krem = cream; Trakya = Thrace, Ege = the Aegean coast, Karadeniz = the Black Sea coast, Kapadokya = Cappadocia. " +
+        "Do not add what to keep, and no quotes or notes.\n\n" +
         "Request: " + request.Trim();
+
+    /// <summary>
+    /// SCENE: a new place, background, time of day, pose, action or where someone looks. LOCAL: a change on the photo as it
+    /// is (an object, clothing, a color, a detail). A scene edit may not keep pose and framing; a local edit must keep them.
+    /// </summary>
+    public static string Scope(string request) =>
+        "User request about a photo (any language): " + request.Trim() + "\n\n" +
+        "Does it put the subject into a different place or background, change the time of day or the whole lighting, or change a person's pose, " +
+        "action or where they look (SCENE)? Or does it change something on the photo as it is, such as adding or removing an object, " +
+        "clothing, a color or a detail (LOCAL)? Answer with one word: SCENE or LOCAL.";
+
+    /// <summary>Asked of the vision writer with the photo: the pose and props a scene edit must leave behind.</summary>
+    public const string Pose =
+        "Describe in one short English phrase only the person's pose, gesture and anything they hold or do in this photo " +
+        "(for example: taking a mirror selfie, holding a phone up to his face). No other words.";
+
+    /// <summary>A scene edit as a new photograph of the same person, explicitly dropping the old pose so it is not copied.</summary>
+    public static string SceneEdit(string change, string oldPose) =>
+        "Create a new photograph of the same person from the photo. In the new photo: " + change.Trim().TrimEnd('.', ' ') + "." +
+        (oldPose.Length > 0 ? " The person is no longer " + oldPose.Trim().TrimEnd('.', ' ').ToLowerInvariant() + "; pose, hands and gaze follow the new scene." : "");
+
+    /// <summary>A photo arrives while a picture is on screen: put what the photo shows into that picture, or edit the photo itself?</summary>
+    public static string Into(string previous, string message) =>
+        "On screen is a picture: " + previous.Trim() + "\n\nThe user now attached a new photo and wrote (any language): " + message.Trim() + "\n\n" +
+        "Does the user want the person or thing from the new photo put into the picture on screen, for example in place of its person " +
+        "(INTO)? Or do they want the new photo itself changed (EDIT)? Answer with one word: INTO or EDIT.";
+
+    public static bool IsInto(string reply) => reply.Contains("INTO", StringComparison.OrdinalIgnoreCase) && !reply.Contains("EDIT", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Image 1 is the scene on screen, image 2 the user's photo: the person takes the scene person's place, pose and light.</summary>
+    public static string PutInto(string wish) =>
+        "Edit image 1. Image 2 is a reference. Put the person from image 2 into image 1 in place of its main person: face, identity, hairstyle, " +
+        "facial hair and build from image 2. Keep image 1's pose, place, framing, props, clothing and lighting, and light the person with the " +
+        "scene's own light and shadows so they truly stand in it." + (wish.Length > 0 ? " The user's wish: " + wish.Trim().TrimEnd('.', ' ') + "." : "") +
+        " Everything else stays exactly as in image 1. A real photograph: natural skin with pores and fine texture, no smoothing, no plastic look.";
+
+    public static bool IsScene(string reply) => reply.Contains("SCENE", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What must stay, for each kind of edit. Written once here so it is always right, never left to the model.</summary>
+    public static string Keep(bool scene) => scene
+        ? " Keep the same person: identical face, identity, hairstyle, body shape and clothing. Change pose, framing and camera as the request needs, " +
+          "and relight the person with the new scene's own light, with matching shadows, color, perspective and scale, so they truly stand in it. " +
+          "A real photograph: natural skin with pores and fine texture, real fabric texture, no smoothing, no plastic or airbrushed look."
+        : " Keep everything else exactly as in the photo: the same people, faces, identity, pose, framing, lighting and colors. " +
+          "A real photograph: natural skin with pores and fine texture, real material texture, no smoothing, no plastic or airbrushed look.";
 
     /// <summary>One small question with a one-word answer: does the message change the last picture, or ask for a new one?</summary>
     public static string Decide(string previous, string message) =>
@@ -72,16 +117,20 @@ public static partial class Prompting
     public static string Check(string request) =>
         "User request (any language): " + request.Trim() + "\n\n" +
         "Look at the image. Does it clearly show every concrete thing the request asks for (subjects, counts, objects, clothing, colors, " +
-        "time of day, weather, place, style)? Ignore wording and small details. " +
-        "Answer YES, or NO followed by a short English phrase naming what is missing or wrong.";
+        "time of day, weather, place, style)? People must have natural skin texture and believable anatomy, light and shadows must be " +
+        "physically consistent. Ignore wording and small details. " +
+        "Answer YES, or NO followed by one short English instruction that fixes it, saying what the image should show " +
+        "(for example: NO, show a red scarf around the fox's neck).";
 
     /// <summary>Checks an edit: the original and the result side by side, so a changed face or scene is caught too.</summary>
     public static string CheckEdit(string request) =>
         "User request (any language): " + request.Trim() + "\n\n" +
         "The left half of the image is the original photo, the right half is the edited result. " +
         "Does the right half do what the request asks, while everything the request does not mention stays the same as on the left, " +
-        "especially any person's face and identity? Ignore small details. " +
-        "Answer YES, or NO followed by a short English phrase naming what is wrong.";
+        "especially any person's face and identity? It must also look like a real photograph: natural skin texture, light and shadows that " +
+        "match the scene, believable proportions and physics, and nothing invented that the request did not ask for. Ignore small details. " +
+        "Answer YES, or NO followed by one short English instruction that fixes it, saying what the result should show " +
+        "(for example: NO, show the starry night sky behind the man).";
 
     /// <summary>What the check says is missing; null when the picture passes.</summary>
     public static string? Missing(string reply)
