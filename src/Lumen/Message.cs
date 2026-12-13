@@ -14,13 +14,13 @@ public sealed record Photo(string Path, BitmapSource Thumb);
 
 /// <summary>Everything needed to draw (or redraw) one answer.</summary>
 public sealed record Request(string Prompt, Shape Shape, int Count, Photo? Photo, bool Hd, string Style = "Otomatik",
-    string? Mask = null, IReadOnlyList<string>? Refs = null, bool Upscale = false)
+    string? Mask = null, IReadOnlyList<string>? Refs = null, bool Upscale = false, bool Cutout = false)
 {
     public bool IsEdit => Photo is not null;
     public int RefCount => Refs?.Count ?? 0;
     public string Details => string.Join(" · ", new[]
     {
-        Upscale ? "2× büyütme" : IsEdit ? "Fotoğraf düzenleme" : $"{Shape.Label} {Shape.Ratio}", Mask is null ? null : "Seçili bölge",
+        Upscale ? "2× büyütme" : Cutout ? "Arka plan kaldırma" : IsEdit ? "Fotoğraf düzenleme" : $"{Shape.Label} {Shape.Ratio}", Mask is null ? null : "Seçili bölge",
         RefCount == 0 ? null : $"{RefCount} referans", IsEdit || Style == "Otomatik" ? null : Style,
         Count == 1 ? "1 görsel" : $"{Count} görsel", Hd && !IsEdit ? "HD" : null,
     }.Where(s => s is not null));

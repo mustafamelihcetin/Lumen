@@ -471,6 +471,7 @@
                                     <Button Style="{StaticResource Chip}" Margin="0,0,6,6" Click="OnQuick" Tag="upscale" Content="Büyüt 2×" />
                                     <Button Style="{StaticResource Chip}" Margin="0,0,6,6" Click="OnQuick" Tag="Fotoğrafı onar: gürültüyü, bulanıklığı ve çizikleri temizle, detayları netleştir, renkleri doğal yap" Content="Onar" />
                                     <Button Style="{StaticResource Chip}" Margin="0,0,6,6" Click="OnQuick" Tag="Işığı düzelt: pozlamayı ve beyaz dengesini dengele, gölgeleri hafifçe aç, doğal görünsün" Content="Işığı düzelt" />
+                                    <Button Style="{StaticResource Chip}" Margin="0,0,6,6" Click="OnQuick" Tag="cutout" Content="Arka planı kaldır" ToolTip="Şeffaf arka planlı PNG" />
                                     <Button Style="{StaticResource Chip}" Margin="0,0,6,6" Click="OnQuick" Tag="Arka planı sade, temiz, açık gri bir stüdyo fonuyla değiştir" Content="Sade arka plan" />
                                     <Button Style="{StaticResource Chip}" Margin="0,0,6,6" Click="OnQuick" Tag="Arka planı doğal bir alan derinliğiyle bulanıklaştır, özne net kalsın" Content="Arka planı bulanıklaştır" />
                                     <Button Style="{StaticResource Chip}" Margin="0,0,6,6" Click="OnPaintRegion" Content="Bölge seç…" ToolTip="Sadece boyadığın alan değişir" />

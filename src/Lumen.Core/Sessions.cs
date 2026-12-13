@@ -23,6 +23,7 @@ public sealed class Entry
     /// <summary>Extra reference photos for an edit.</summary>
     public List<string> Refs { get; set; } = [];
     public bool Upscale { get; set; }
+    public bool Cutout { get; set; }
 }
 
 public sealed class Session

@@ -109,6 +109,26 @@ public static class Graph
 
     public const int MaxRefs = 3;
 
+    public const string CutoutModel = "birefnet.safetensors";
+
+    /// <summary>Background removed for real: BiRefNet finds the subject, the rest becomes transparent (PNG with alpha).</summary>
+    public static JsonObject BuildCutout(string image)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(image);
+        static JsonArray Out(string node) => [node, 0];
+        static JsonObject Node(string type, JsonObject inputs) => new() { ["class_type"] = type, ["inputs"] = inputs };
+        return new JsonObject
+        {
+            ["44"] = Node("LoadImage", new() { ["image"] = image }),
+            ["70"] = Node("LoadBackgroundRemovalModel", new() { ["bg_removal_name"] = CutoutModel }),
+            ["71"] = Node("RemoveBackground", new() { ["bg_removal_model"] = Out("70"), ["image"] = Out("44") }),
+            // The node gives a foreground mask; JoinImageWithAlpha treats its input as "what to hide", so invert it.
+            ["72"] = Node("InvertMask", new() { ["mask"] = Out("71") }),
+            ["73"] = Node("JoinImageWithAlpha", new() { ["image"] = Out("44"), ["alpha"] = Out("72") }),
+            [OutputNode] = Node("PreviewImage", new() { ["images"] = Out("73") }),
+        };
+    }
+
     /// <summary>Plain 2x enlargement of a photo with RealESRGAN (x4, then halved): sharp, nothing redrawn.</summary>
     public static JsonObject BuildUpscale(string image)
     {

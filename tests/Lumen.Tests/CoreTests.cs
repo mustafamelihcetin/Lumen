@@ -287,4 +287,13 @@ public class OptionTests
         Assert.Equal(img, ComfyClient.PreviewImage([0, 0, 0, 4, 0, 0, 0, 2, .. meta, .. img]));
         Assert.Null(ComfyClient.PreviewImage([0, 0, 0, 9, 0, 0, 0, 0, 1]));
     }
+
+    [Fact]
+    public void Cutout_KeepsTheSubjectOpaque()
+    {
+        var g = Graph.BuildCutout("lumen/a.png");
+        Assert.Equal("RemoveBackground", (string?)g["71"]!["class_type"]);
+        Assert.Equal("InvertMask", (string?)g["72"]!["class_type"]);
+        Assert.Equal("72", (string?)g["73"]!["inputs"]!["alpha"]![0]);
+    }
 }

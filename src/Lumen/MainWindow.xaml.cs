@@ -69,7 +69,7 @@ public partial class MainWindow : Window
     bool photoOwned;
     string? mask;
     readonly List<string> refs = [];
-    bool pendingUpscale;
+    bool pendingUpscale, pendingCutout;
     Shape shape = Graph.Shapes[0];
     int count = 1;
     string style = "Otomatik";
@@ -344,9 +344,10 @@ public partial class MainWindow : Window
             if (missing.Count > 0) { ShowSetup(missing, forEdit: true); return; }
         }
         var follow = photo is null ? LastAnswer() : null;
-        var request = new Request(prompt, shape, pendingUpscale && photo is not null ? 1 : count, photo, hd, style, photo is null ? null : mask,
-            photo is null || refs.Count == 0 ? null : [.. refs], Upscale: pendingUpscale && photo is not null);
-        pendingUpscale = false;
+        var single = (pendingUpscale || pendingCutout) && photo is not null;
+        var request = new Request(prompt, shape, single ? 1 : count, photo, hd, style, photo is null ? null : mask,
+            photo is null || refs.Count == 0 ? null : [.. refs], Upscale: pendingUpscale && photo is not null, Cutout: pendingCutout && photo is not null);
+        pendingUpscale = pendingCutout = false;
         Input.Clear();
         photo = null;
         photoOwned = false;
@@ -440,6 +441,13 @@ public partial class MainWindow : Window
                     make = (t, s) => Graph.Build(Prompting.WithStyle(t, request.Style), request.Shape, request.Count, s, request.Hd);
                 }
             }
+            else if (uploaded is not null && request.Cutout)
+            {
+                answer.Source = request.Photo?.Path;
+                answer.English = "background removed";
+                var image = uploaded;
+                make = (_, _) => Graph.BuildCutout(image);
+            }
             else if (uploaded is not null && request.Upscale)
             {
                 answer.Source = request.Photo?.Path;
@@ -495,7 +503,7 @@ public partial class MainWindow : Window
             var pictures = await Limit(await client.GenerateAsync(graph, progress, run.Token, preview));
 
             // Control: the vision writer looks at the result. If it misses the request, say what is missing and draw once more.
-            if (client.CanSee && !request.Upscale && request.Prompt.Length > 0 && pictures.Count > 0
+            if (client.CanSee && !request.Upscale && !request.Cutout && request.Prompt.Length > 0 && pictures.Count > 0
                 && await CheckAsync(pictures[0], answer.Source, request.Prompt, run.Token) is { } missing)
             {
                 answer.Status = "Kontrol: isteğe tam uymadı, düzeltiyorum…";
@@ -809,6 +817,7 @@ public partial class MainWindow : Window
     {
         if (photo is null || run is not null || ((FrameworkElement)sender).Tag is not string tag) return;
         if (tag == "upscale") { pendingUpscale = true; Input.Text = "2× büyüt"; }
+        else if (tag == "cutout") { pendingCutout = true; Input.Text = "Arka planı kaldır"; }
         else Input.Text = tag;
         _ = SendAsync();
     }
@@ -1001,6 +1010,7 @@ public partial class MainWindow : Window
         Mask = m.Request.Mask,
         Refs = [.. m.Request.Refs ?? []],
         Upscale = m.Request.Upscale,
+        Cutout = m.Request.Cutout,
     };
 
     async void OnSessionSelected(object sender, SelectionChangedEventArgs e)
@@ -1027,7 +1037,7 @@ public partial class MainWindow : Window
             var e = s.Entries[k];
             var shapeOf = Graph.Shapes.FirstOrDefault(x => x.Label == e.Shape) ?? Graph.Shapes[0];
             var photoOf = e.Photo is not null && thumbs[k] is { } thumb ? new Photo(e.Photo, thumb) : null;
-            var m = new Message(e.IsUser, new Request(e.Prompt, shapeOf, Math.Clamp(e.Count, 1, Graph.MaxCount), photoOf, e.Hd, e.Style, e.Mask, e.Refs.Count == 0 ? null : e.Refs, e.Upscale))
+            var m = new Message(e.IsUser, new Request(e.Prompt, shapeOf, Math.Clamp(e.Count, 1, Graph.MaxCount), photoOf, e.Hd, e.Style, e.Mask, e.Refs.Count == 0 ? null : e.Refs, e.Upscale, e.Cutout))
             {
                 Status = e.Status, IsError = e.IsError, English = e.English, Seed = e.Seed, Source = e.Source, Compact = compact,
             };
