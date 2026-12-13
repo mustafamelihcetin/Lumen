@@ -16,6 +16,10 @@ A private, local image chat for Windows. Describe a picture or drop in a photo a
 - [ComfyUI Desktop](https://www.comfy.org/download) installed once
 - Models (Z-Image Turbo for drawing, Qwen-Image 2.1 for editing): Lumen checks for them and offers to download
 
+## Install
+
+Run `Lumen-Setup-<version>.exe`. It installs for the current user only (no admin rights). The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info → Run anyway**. Uninstalling asks whether to keep or delete your chats.
+
 ## Build
 
 ```
