@@ -1373,6 +1373,7 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         NativeFocus.HideSystemCaptionButtons(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+        AutoUpdate.Start();
     }
 
     void OnMinimize(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);

@@ -17,6 +17,36 @@ public static class KillWithParent
         if (job != IntPtr.Zero) AssignProcessToJobObject(job, Process.GetCurrentProcess().Handle);
     }
 
+    /// <summary>
+    /// Starts a process that must outlive Lumen (the update installer): it breaks away from the job, so closing
+    /// Lumen does not end it. Returns false if it could not start.
+    /// </summary>
+    public static bool StartOutside(string exe, string args)
+    {
+        var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
+        var cmd = "\"" + exe + "\" " + args;
+        if (!CreateProcess(null, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x01000000 /* CREATE_BREAKAWAY_FROM_JOB */, IntPtr.Zero, null, ref si, out var pi))
+            return false;
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return true;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO
+    {
+        public int cb; public string? lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcess(string? app, string cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string? dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
     /// <summary>Everything Lumen started (the engine and its child) runs below normal priority.</summary>
     public static void LowerChildren()
     {
@@ -43,7 +73,7 @@ public static class KillWithParent
     {
         var h = CreateJobObject(IntPtr.Zero, null);
         if (h == IntPtr.Zero) return h;
-        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION { BasicLimitInformation = new() { LimitFlags = 0x2000 } }; // KILL_ON_JOB_CLOSE
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION { BasicLimitInformation = new() { LimitFlags = 0x2000 | 0x800 } }; // KILL_ON_JOB_CLOSE | BREAKAWAY_OK
         var size = Marshal.SizeOf(info);
         var ptr = Marshal.AllocHGlobal(size);
         try
