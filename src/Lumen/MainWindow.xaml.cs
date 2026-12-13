@@ -13,6 +13,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Lumen.Core;
 
+using static Lumen.Pictures;
+
 namespace Lumen;
 
 public partial class MainWindow : Window
@@ -263,7 +265,7 @@ public partial class MainWindow : Window
         {
             SetStatus(State.Failed);
             var empty = new Request("", shape, 1, null, false);
-            messages.Add(new Message(false, empty, isSystem: true) { IsError = true, Status = e.Message + " Yeniden denemek için Lumen'i kapatıp aç." });
+            messages.Add(new Message(false, empty, isSystem: true) { IsError = true, Status = e is ComfyException ? e.Message : "Motor başlatılamadı. Lumen'i kapatıp yeniden aç. (Ayrıntı: " + e.Message + ")" });
         }
         UpdateComposer();
     }
@@ -319,7 +321,8 @@ public partial class MainWindow : Window
     void OnWindowKey(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
-        if (Confirm.Visibility == Visibility.Visible) { CloseConfirm(); e.Handled = true; }
+        if (PaintLayer.Visibility == Visibility.Visible) { OnPaintCancel(this, e); e.Handled = true; }
+        else if (Confirm.Visibility == Visibility.Visible) { CloseConfirm(); e.Handled = true; }
         else if (narrow && sidebarOpen) { SetSidebar(false); e.Handled = true; }
         else if (run is not null) { queued = false; run.Cancel(); e.Handled = true; }
     }
@@ -575,57 +578,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Original and result next to each other at the same height, for the edit check. Safe off the UI thread.</summary>
-    static byte[]? SideBySide(string source, byte[] result)
-    {
-        var a = DecodeFile(source, 0);
-        if (a is null) return null;
-        var b = Decode(result, 0);
-        const int h = 768, gap = 16;
-        static byte[] Row(BitmapSource img, int h, out int w)
-        {
-            BitmapSource s = new FormatConvertedBitmap(img, PixelFormats.Bgr32, null, 0);
-            s = new TransformedBitmap(s, new ScaleTransform((double)h / s.PixelHeight, (double)h / s.PixelHeight));
-            w = s.PixelWidth;
-            var px = new byte[w * s.PixelHeight * 4];
-            s.CopyPixels(px, w * 4, 0);
-            return px;
-        }
-        var pa = Row(a, h, out var wa);
-        var pb = Row(b, h, out var wb);
-        int ha = pa.Length / (wa * 4), hb = pb.Length / (wb * 4), w = wa + gap + wb, rows = Math.Max(ha, hb);
-        var outPx = new byte[w * rows * 4];
-        for (var y = 0; y < rows; y++)
-        {
-            if (y < ha) Buffer.BlockCopy(pa, y * wa * 4, outPx, y * w * 4, wa * 4);
-            if (y < hb) Buffer.BlockCopy(pb, y * wb * 4, outPx, (y * w + wa + gap) * 4, wb * 4);
-        }
-        var enc = new PngBitmapEncoder();
-        enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, rows, 96, 96, PixelFormats.Bgr32, null, outPx, w * 4)));
-        using var ms = new MemoryStream();
-        enc.Save(ms);
-        return ms.ToArray();
-    }
-
-    /// <summary>A painted region keeps everything outside it exactly as in the original.</summary>
-    IReadOnlyList<byte[]> LimitTo(IReadOnlyList<byte[]> pictures, string? source, string? maskPath) =>
-        source is null || maskPath is null || !File.Exists(source) || !File.Exists(maskPath)
-            ? pictures
-            : [.. pictures.Select(p => Masking.Composite(source, p, maskPath))];
-
-    /// <summary>GPU use by something else (a game, a video editor) right before we start, in percent; 0 if unknown.</summary>
-    static int OtherGpuLoad()
-    {
-        try
-        {
-            using var p = Process.Start(new ProcessStartInfo("nvidia-smi", "--query-gpu=utilization.gpu --format=csv,noheader,nounits")
-            { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true });
-            if (p is null || !p.WaitForExit(2000)) return 0;
-            return int.TryParse(p.StandardOutput.ReadToEnd().Trim().Split('\n')[0], out var v) ? v : 0;
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return 0; }
-    }
-
     /// <summary>The engine stalled or dropped: start it fresh and run the same request once more.</summary>
     async Task RecoverAsync(Request request, Message? follow)
     {
@@ -698,34 +650,6 @@ public partial class MainWindow : Window
         catch (ComfyException) { return text; }
     }
 
-    static BitmapSource Decode(byte[] bytes, int width)
-    {
-        using var ms = new MemoryStream(bytes);
-        return Decode(ms, width);
-    }
-
-    static BitmapSource Decode(Stream stream, int width)
-    {
-        var img = new BitmapImage();
-        img.BeginInit();
-        img.CacheOption = BitmapCacheOption.OnLoad;
-        img.DecodePixelWidth = width;
-        img.StreamSource = stream;
-        img.EndInit();
-        img.Freeze();
-        return img;
-    }
-
-    static BitmapSource? DecodeFile(string path, int width)
-    {
-        try
-        {
-            using var fs = File.OpenRead(path);
-            return Decode(fs, width);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException) { return null; }
-    }
-
     // ───────────── Answer actions ─────────────
 
     void OnRepeat(object sender, RoutedEventArgs e)
@@ -750,15 +674,16 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo(s.Path) { UseShellExecute = true })?.Dispose();
     }
 
-    void OnCopyImage(object sender, RoutedEventArgs e)
+    async void OnCopyImage(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).Tag is not Shot s) return;
-        if (DecodeFile(s.Path, 0) is not { } full) return;
-        // Another program may hold the clipboard for a moment: try a few times instead of failing.
+        var path = s.Path;
+        if (await Task.Run(() => DecodeFile(path, 0)) is not { } full) return;
+        // Another program may hold the clipboard for a moment: try a few times, without freezing the window.
         for (var i = 0; i < 15; i++)
         {
             try { Clipboard.SetImage(full); ShowToast("Görsel panoya kopyalandı."); return; }
-            catch (System.Runtime.InteropServices.COMException) { Thread.Sleep(150); }
+            catch (System.Runtime.InteropServices.COMException) { await Task.Delay(150); }
         }
         ShowToast("Pano şu an meşgul; birazdan tekrar dene.");
     }
@@ -779,10 +704,10 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowToast("Kaydedilemedi: " + ex.Message); }
     }
 
-    void OnUpscaleImage(object sender, RoutedEventArgs e)
+    async void OnUpscaleImage(object sender, RoutedEventArgs e)
     {
         if (run is not null || !ready || ((FrameworkElement)sender).Tag is not Shot s) return;
-        AttachFile(s.Path);
+        await AttachFile(s.Path);
         if (photo is null) return;
         pendingUpscale = true;
         Input.Text = "2× büyüt";
@@ -791,7 +716,7 @@ public partial class MainWindow : Window
 
     void OnEditImage(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).Tag is Shot s) AttachFile(s.Path);
+        if (((FrameworkElement)sender).Tag is Shot s) _ = AttachFile(s.Path);
     }
 
     // ───────────── Photos ─────────────
@@ -803,17 +728,20 @@ public partial class MainWindow : Window
             Title = "Fotoğraf seç",
             Filter = "Görseller|" + string.Join(';', PhotoTypes.Select(t => "*" + t)),
         };
-        if (dlg.ShowDialog(this) == true) AttachFile(dlg.FileName);
+        if (dlg.ShowDialog(this) == true) _ = AttachFile(dlg.FileName);
     }
 
-    void AttachFile(string path)
+    async Task AttachFile(string path)
     {
         try
         {
-            if (new FileInfo(path).Length > 50L * 1024 * 1024) { ShowToast("Bu fotoğraf çok büyük (en fazla 50 MB)."); return; }
-            using var fs = File.OpenRead(path);
-            var frame = BitmapFrame.Create(fs, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
-            AttachBitmap(frame);
+            if (new FileInfo(path).Length > 50L * 1024 * 1024) { ShowToast("Bu fotoğraf çok büyük (en fazla 50 MB). Daha küçük bir kopyasını dene."); return; }
+            var bytes = await Task.Run(() =>
+            {
+                using var fs = File.OpenRead(path);
+                return Prepare(BitmapFrame.Create(fs, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad));
+            });
+            await Keep(bytes);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException)
         {
@@ -821,32 +749,23 @@ public partial class MainWindow : Window
         }
     }
 
-    void AttachBitmap(BitmapSource source)
+    async Task AttachBitmap(BitmapSource source)
     {
-        // Opaque 8-bit colour, at most 2048 px on the long side: plenty for the model, light on memory.
-        BitmapSource img = new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0);
-        var longest = Math.Max(img.PixelWidth, img.PixelHeight);
-        if (longest > 2048)
-        {
-            var k = 2048.0 / longest;
-            img = new TransformedBitmap(img, new ScaleTransform(k, k));
-        }
-        var enc = new PngBitmapEncoder();
-        enc.Frames.Add(BitmapFrame.Create(img));
-        using var ms = new MemoryStream();
-        enc.Save(ms);
-        var bytes = ms.ToArray();
+        if (source.CanFreeze && !source.IsFrozen) source.Freeze();
+        await Keep(await Task.Run(() => Prepare(source)));
+    }
 
+    async Task Keep(byte[] bytes)
+    {
         var folder = temporary ? store.Temporary : store.Photos;
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..24] + ".png");
-        File.WriteAllBytes(path, bytes);
+        await File.WriteAllBytesAsync(path, bytes);
+        var thumb = await Task.Run(() => Decode(bytes, 256));
 
         DropPendingPhoto();
-        photo = new Photo(path, Decode(bytes, 256));
+        photo = new Photo(path, thumb);
         photoOwned = true;
-
-
         ShowPhoto();
         Input.Focus();
     }
@@ -903,6 +822,7 @@ public partial class MainWindow : Window
         PaintInk.Strokes.Clear();
         OnBrushSize(BrushSize, new RoutedPropertyChangedEventArgs<double>(0, BrushSize.Value));
         PaintLayer.Visibility = Visibility.Visible;
+        Dispatcher.BeginInvoke(() => PaintDone.Focus(), System.Windows.Threading.DispatcherPriority.Input);
     }
 
     void OnBrushSize(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -917,7 +837,7 @@ public partial class MainWindow : Window
 
     void OnPaintClear(object sender, RoutedEventArgs e) => PaintInk.Strokes.Clear();
 
-    void OnPaintCancel(object sender, RoutedEventArgs e) => PaintLayer.Visibility = Visibility.Collapsed;
+    void OnPaintCancel(object sender, RoutedEventArgs e) { PaintLayer.Visibility = Visibility.Collapsed; Input.Focus(); }
 
     void OnPaintDone(object sender, RoutedEventArgs e)
     {
@@ -986,12 +906,12 @@ public partial class MainWindow : Window
     {
         if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } img)
         {
-            AttachBitmap(img);
+            _ = AttachBitmap(img);
             e.Handled = true;
         }
         else if (Clipboard.ContainsFileDropList() && FirstPhoto(Clipboard.GetFileDropList().Cast<string>()) is { } file)
         {
-            AttachFile(file);
+            _ = AttachFile(file);
             e.Handled = true;
         }
     }
@@ -1017,7 +937,7 @@ public partial class MainWindow : Window
     {
         DropZone.Visibility = Visibility.Collapsed;
         if (e.Data.GetDataPresent(DataFormats.FileDrop) && FirstPhoto((string[])e.Data.GetData(DataFormats.FileDrop)) is { } file)
-            AttachFile(file);
+            _ = AttachFile(file);
         e.Handled = true;
     }
 
@@ -1099,10 +1019,14 @@ public partial class MainWindow : Window
         messages.Clear();
         stick = true;
         var loads = new List<Task>();
-        foreach (var e in s.Entries)
+        // Thumbnails decode off the UI thread, so a long chat opens without a freeze.
+        var thumbs = await Task.Run(() => s.Entries.Select(e => e.Photo is { } p ? DecodeFile(p, 256) : null).ToList());
+        if (current != s) return; // another chat was opened meanwhile
+        for (var k = 0; k < s.Entries.Count; k++)
         {
+            var e = s.Entries[k];
             var shapeOf = Graph.Shapes.FirstOrDefault(x => x.Label == e.Shape) ?? Graph.Shapes[0];
-            var photoOf = e.Photo is not null && DecodeFile(e.Photo, 256) is { } thumb ? new Photo(e.Photo, thumb) : null;
+            var photoOf = e.Photo is not null && thumbs[k] is { } thumb ? new Photo(e.Photo, thumb) : null;
             var m = new Message(e.IsUser, new Request(e.Prompt, shapeOf, Math.Clamp(e.Count, 1, Graph.MaxCount), photoOf, e.Hd, e.Style, e.Mask, e.Refs.Count == 0 ? null : e.Refs, e.Upscale))
             {
                 Status = e.Status, IsError = e.IsError, English = e.English, Seed = e.Seed, Source = e.Source, Compact = compact,
@@ -1345,7 +1269,7 @@ public partial class MainWindow : Window
     {
         sidebarOpen = open;
         var to = open ? SidebarWidth : 0;
-        if (animate)
+        if (animate && SystemParameters.ClientAreaAnimation)
             Sidebar.BeginAnimation(WidthProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         else
         {
@@ -1410,7 +1334,7 @@ public partial class MainWindow : Window
     }
 
     static void Fade(UIElement el, double to) =>
-        el.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(180)));
+        el.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 180 : 0)));
 
     // ───────────── Close ─────────────
 
