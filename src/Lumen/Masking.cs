@@ -49,7 +49,8 @@ static class Masking
         var px = new byte[w * h * 4];
         src.CopyPixels(px, w * 4, 0);
         var ch = new byte[w * h];
-        var r = Math.Max(2, (int)(k * 0.9));
+        // A rough 1/8 sketch needs real softening; a real decoder's half-size frame only needs a touch.
+        var r = src.PixelWidth >= 256 * k ? 1 : Math.Max(2, (int)(k * 0.9));
         for (var c = 0; c < 3; c++)
         {
             for (var i = 0; i < ch.Length; i++) ch[i] = px[i * 4 + c];

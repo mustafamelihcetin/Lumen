@@ -101,7 +101,7 @@ public sealed class Engine : IDisposable
         yield return "--disable-async-offload";
         yield return "--reserve-vram"; yield return "1.5";
         // Live previews while drawing: a fast, low-detail look at the picture forming.
-        yield return "--preview-method"; yield return "auto";
+        yield return "--preview-method"; yield return "taesd"; // a real decoder where installed, rough colors otherwise
         var paths = Directory.Exists(Path.Combine(Roaming, "Comfy Desktop", "instance-model-paths"))
             ? new DirectoryInfo(Path.Combine(Roaming, "Comfy Desktop", "instance-model-paths")).GetFiles("*.yaml")
                 .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()
