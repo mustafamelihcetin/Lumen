@@ -343,7 +343,8 @@ public partial class MainWindow : Window
             var missing = await Models.MissingAsync(client, Models.Edit, life.Token);
             if (missing.Count > 0) { ShowSetup(missing, forEdit: true); return; }
         }
-        var follow = photo is null ? LastAnswer() : null;
+        // With a photo attached, the picture on screen may be where the photo's person should go.
+        var follow = LastAnswer();
         var single = (pendingUpscale || pendingCutout) && photo is not null;
         var request = new Request(prompt, shape, single ? 1 : count, photo, hd, style, photo is null ? null : mask,
             photo is null || refs.Count == 0 ? null : [.. refs], Upscale: pendingUpscale && photo is not null, Cutout: pendingCutout && photo is not null);
@@ -413,6 +414,7 @@ public partial class MainWindow : Window
             System.Text.Json.Nodes.JsonObject graph;
             Func<string, long, System.Text.Json.Nodes.JsonObject> make;
             string? learnAs = null;
+            var editScene = true; // only a known local edit gets the automatic keep-the-rest
             var seed = Random.Shared.NextInt64(1, 1L << 48);
 
             // Feedback on the last picture: like Nano Banana, edit that picture itself instead of
@@ -427,7 +429,7 @@ public partial class MainWindow : Window
                     answer.Status = "Önceki görseli düzenliyorum…";
                     uploaded = await client.UploadAsync(await File.ReadAllBytesAsync(follow.Images[0].Path, run.Token), run.Token);
                     answer.Source = follow.Images[0].Path;
-                    var instruction = await WriteEditAsync(request.Prompt, run.Token);
+                    (var instruction, editScene) = await WriteEditAsync(request.Prompt, uploaded, run.Token);
                     answer.English = instruction;
                     var image = uploaded;
                     make = (t, s) => Graph.BuildEdit(t, image, request.Count, s);
@@ -440,6 +442,24 @@ public partial class MainWindow : Window
                     if (!isNew && follow.Seed is { } kept) seed = kept;
                     make = (t, s) => Graph.Build(Prompting.WithStyle(t, request.Style), request.Shape, request.Count, s, request.Hd);
                 }
+            }
+            else if (uploaded is not null && follow is not null && !request.Upscale && !request.Cutout && request.Prompt.Length > 0
+                     && await PutsIntoAsync(follow, request.Prompt, run.Token))
+            {
+                // The scene on screen is what gets edited; the attached photo is the person to put in it.
+                answer.Status = "Seni sahneye yerleştiriyorum…";
+                var sceneName = await client.UploadAsync(await File.ReadAllBytesAsync(follow.Images[0].Path, run.Token), run.Token);
+                refNames.Insert(0, uploaded);
+                uploaded = sceneName;
+                answer.Source = follow.Images[0].Path;
+                string wish;
+                try { wish = Prompting.Clean(await client.WriteAsync(Prompting.Edit(request.Prompt), run.Token)); }
+                catch (ComfyException) { wish = ""; }
+                answer.English = Prompting.PutInto(wish);
+                editScene = false; // the scene stays; only the person changes
+                var image = uploaded;
+                var names = refNames.ToList();
+                make = (t, s) => Graph.BuildEdit(t, image, request.Count, s, names);
             }
             else if (uploaded is not null && request.Cutout)
             {
@@ -459,9 +479,9 @@ public partial class MainWindow : Window
             {
                 answer.Status = "İsteğini anlıyorum…";
                 answer.Source = request.Photo?.Path;
-                var instruction = await WriteEditAsync(request.Prompt, run.Token);
+                (var instruction, editScene) = await WriteEditAsync(request.Prompt, uploaded, run.Token);
                 answer.English = instruction;
-                learnAs = "edit";
+                learnAs = editScene ? "edit2S" : "edit2L";
                 var image = uploaded;
                 var names = refNames.ToList();
                 make = (t, s) => Graph.BuildEdit(Prompting.WithRefs(t, names.Count), image, request.Count, s, names);
@@ -499,7 +519,13 @@ public partial class MainWindow : Window
                 catch (Exception ex) when (ex is NotSupportedException or IOException or FileFormatException or ArgumentException) { }
                 finally { softening = false; }
             });
-            Task<IReadOnlyList<byte[]>> Limit(IReadOnlyList<byte[]> ps) { var src = answer.Source; var m = request.Mask; return Task.Run(() => LimitTo(ps, src, m)); }
+            // A local edit keeps every untouched pixel of the original; any edit gets the original's grain back.
+            var autoKeep = !editScene && !request.Upscale && !request.Cutout;
+            Task<IReadOnlyList<byte[]>> Limit(IReadOnlyList<byte[]> ps)
+            {
+                var src = request.Upscale || request.Cutout ? null : answer.Source; var m = request.Mask;
+                return Task.Run(() => LimitTo(ps, src, m, autoKeep));
+            }
             var pictures = await Limit(await client.GenerateAsync(graph, progress, run.Token, preview));
 
             // Control: the vision writer looks at the result. If it misses the request, say what is missing and draw once more.
@@ -508,7 +534,8 @@ public partial class MainWindow : Window
             {
                 answer.Status = "Kontrol: isteğe tam uymadı, düzeltiyorum…";
                 answer.Progress = 0;
-                var fixedText = missing.Length > 0 ? answer.English!.TrimEnd('.', ' ') + ". Make sure: " + missing : answer.English!;
+                // The check answers with what the picture should show; it goes in front, where the model weighs it most.
+                var fixedText = missing.Length > 0 ? missing.TrimEnd('.', ' ') + ". " + answer.English! : answer.English!;
                 seed = Random.Shared.NextInt64(1, 1L << 48);
                 answer.Preview = null;
                 drawClock.Restart();
@@ -517,7 +544,8 @@ public partial class MainWindow : Window
                 {
                     pictures = again; answer.English = fixedText; answer.Seed = seed;
                     // Learn: next time these words go straight to the corrected wording.
-                    if (learnAs is not null && missing.Length > 0) Remember(learnAs, request.Prompt, fixedText);
+                    if (learnAs is "first" && missing.Length > 0) Remember("first", request.Prompt, fixedText);
+                    else if (learnAs is "edit2S" or "edit2L" && missing.Length > 0) Remember("edit2", request.Prompt, (learnAs == "edit2S" ? "S\n" : "L\n") + fixedText);
                 }
             }
 
@@ -586,6 +614,12 @@ public partial class MainWindow : Window
         }
     }
 
+    async Task<bool> PutsIntoAsync(Message follow, string text, CancellationToken ct)
+    {
+        try { return Prompting.IsInto(await client.WriteAsync(Prompting.Into(follow.English ?? follow.Prompt, text), ct)); }
+        catch (ComfyException) { return false; }
+    }
+
     /// <summary>The engine stalled or dropped: start it fresh and run the same request once more.</summary>
     async Task RecoverAsync(Request request, Message? follow)
     {
@@ -644,18 +678,30 @@ public partial class MainWindow : Window
         return (false, Prompting.Combine(previous, change.Length > 0 ? change : text));
     }
 
-    async Task<string> WriteEditAsync(string text, CancellationToken ct)
+    /// <summary>The edit instruction and its kind: a scene edit may move and relight the person, a local edit keeps everything else.</summary>
+    async Task<(string Text, bool Scene)> WriteEditAsync(string text, string image, CancellationToken ct)
     {
         if (text.Length == 0)
-            return "Restore and enhance this photo: crisp natural detail, accurate colors, clean noise-free result. Keep everything else exactly as in the photo, a real photograph with natural texture.";
-        try
+            return ("Restore and enhance this photo: crisp natural detail, accurate colors, clean noise-free result." + Prompting.Keep(false), false);
+        if (Recall("edit2", text, out var known) && known.Length > 2) return (known[2..], known[0] == 'S');
+        bool scene;
+        try { scene = Prompting.IsScene(await client.WriteAsync(Prompting.Scope(text), ct)); }
+        catch (ComfyException) { scene = false; }
+        string change;
+        try { change = Prompting.Clean(await client.WriteAsync(Prompting.Edit(text), ct)); }
+        catch (ComfyException) { change = ""; }
+        change = change.Length > 0 ? change : text;
+        if (scene && client.CanSee)
         {
-            if (Recall("edit", text, out var known)) return known;
-            var instruction = Prompting.Clean(await client.WriteAsync(Prompting.Edit(text), ct));
-            if (instruction.Length > 0) Remember("edit", text, instruction);
-            return instruction.Length > 0 ? instruction : text;
+            // Name the old pose so the model leaves it behind instead of pasting the person in as they were.
+            string pose;
+            try { pose = Prompting.Clean(await client.WriteAsync(Prompting.Pose, ct, image)); }
+            catch (ComfyException) { pose = ""; }
+            change = Prompting.SceneEdit(change, pose.Split(' ').Length <= 16 ? pose : "");
         }
-        catch (ComfyException) { return text; }
+        var instruction = change.TrimEnd('.', ' ') + "." + Prompting.Keep(scene);
+        if (change.Length > 0) Remember("edit2", text, (scene ? "S\n" : "L\n") + instruction);
+        return (instruction, scene);
     }
 
     // ───────────── Answer actions ─────────────
