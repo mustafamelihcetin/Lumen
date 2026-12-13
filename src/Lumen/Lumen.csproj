@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\lumen.ico</ApplicationIcon>
+    <AssemblyName>Lumen</AssemblyName>
+    <Product>Lumen</Product>
+    <Description>Private, local image generation in a chat</Description>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\lumen.ico" />
+    <Resource Include="Assets\lumen.png" />
+    <Resource Include="Assets\studio.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Lumen.Core\Lumen.Core.csproj" />
+  </ItemGroup>
+</Project>

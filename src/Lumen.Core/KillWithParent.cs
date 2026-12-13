@@ -1,0 +1,84 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace Lumen.Core;
+
+/// <summary>
+/// Ties a child process to Lumen with a Windows job object: when Lumen exits or crashes, Windows ends the
+/// engine too, so no orphaned engine is left holding the port with a dead output pipe.
+/// </summary>
+public static class KillWithParent
+{
+    static readonly IntPtr job = Create();
+
+    /// <summary>Called once at start: Lumen joins the job, so every process it starts is in it from birth (no race).</summary>
+    public static void Join()
+    {
+        if (job != IntPtr.Zero) AssignProcessToJobObject(job, Process.GetCurrentProcess().Handle);
+    }
+
+    /// <summary>Everything Lumen started (the engine and its child) runs below normal priority.</summary>
+    public static void LowerChildren()
+    {
+        if (job == IntPtr.Zero) return;
+        var size = 8 + 8 * 64;
+        var buf = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (!QueryInformationJobObject(job, 3, buf, (uint)size, IntPtr.Zero)) return; // JobObjectBasicProcessIdList
+            var count = Marshal.ReadInt32(buf, 4);
+            var self = Environment.ProcessId;
+            for (var i = 0; i < count && i < 64; i++)
+            {
+                var pid = (int)Marshal.ReadIntPtr(buf, 8 + i * IntPtr.Size);
+                if (pid == self) continue;
+                try { using var p = Process.GetProcessById(pid); p.PriorityClass = ProcessPriorityClass.BelowNormal; }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+        }
+        finally { Marshal.FreeHGlobal(buf); }
+    }
+
+    static IntPtr Create()
+    {
+        var h = CreateJobObject(IntPtr.Zero, null);
+        if (h == IntPtr.Zero) return h;
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION { BasicLimitInformation = new() { LimitFlags = 0x2000 } }; // KILL_ON_JOB_CLOSE
+        var size = Marshal.SizeOf(info);
+        var ptr = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(info, ptr, false);
+            SetInformationJobObject(h, 9, ptr, (uint)size); // JobObjectExtendedLimitInformation
+        }
+        finally { Marshal.FreeHGlobal(ptr); }
+        return h;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass, SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct IO_COUNTERS { public ulong a, b, c, d, e, f; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string? name);
+    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, IntPtr info, uint size);
+    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll")] static extern bool QueryInformationJobObject(IntPtr job, int cls, IntPtr info, uint size, IntPtr ret);
+}

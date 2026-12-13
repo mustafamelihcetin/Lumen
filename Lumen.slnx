@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Lumen.Core/Lumen.Core.csproj" />
+    <Project Path="src/Lumen/Lumen.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Lumen.Tests/Lumen.Tests.csproj" />
+  </Folder>
+</Solution>
