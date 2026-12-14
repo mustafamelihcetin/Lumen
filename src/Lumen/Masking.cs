@@ -102,7 +102,10 @@ static class Masking
         // Detail transfer (frequency separation): where the edit kept the structure (a recolor, relight, night), the fine layer
         // (pores, fabric, hair) comes from the original and only tone and light from the model. Where the structure changed
         // (a new object), the two fine layers disagree and the model's own detail is kept.
-        TransferDetail(a, b, mask, w, h);
+        var same = TransferDetail(a, b, mask, w, h);
+        // Newly revealed skin or surface (a beard removed, a sleeve rolled up): the model paints it smooth. Borrow the fine
+        // texture from untouched areas of the same photo with the closest color, patch by patch, so it matches the rest.
+        BorrowTexture(a, b, mask, same, w, h);
 
         // Grain: how much fine noise the original has that the new pixels lack, added back as natural luma grain.
         var add = Math.Sqrt(Math.Max(0, Math.Pow(Noise(a, w, h), 2) - Math.Pow(Noise(b, w, h), 2)));
@@ -126,7 +129,7 @@ static class Masking
         return ms.ToArray();
     }
 
-    static void TransferDetail(byte[] a, byte[] b, byte[] mask, int w, int h)
+    static float[] TransferDetail(byte[] a, byte[] b, byte[] mask, int w, int h)
     {
         int n = w * h;
         var yo = new float[n]; var ye = new float[n];
@@ -141,14 +144,97 @@ static class Masking
         var oe = new float[n]; var oo = new float[n]; var ee = new float[n];
         for (var i = 0; i < n; i++) { oe[i] = hpO[i] * hpE[i]; oo[i] = hpO[i] * hpO[i]; ee[i] = hpE[i] * hpE[i]; }
         oe = BlurF(oe, w, h, win); oo = BlurF(oo, w, h, win); ee = BlurF(ee, w, h, win);
+        var same = new float[n];
         for (var i = 0; i < n; i++)
         {
             if (mask[i] == 0) continue;
             var corr = oe[i] / MathF.Sqrt(oo[i] * ee[i] + 4f);
             var k = Math.Clamp((corr - 0.35f) / 0.35f, 0f, 1f);  // 0 = structure changed, 1 = same structure
+            if (oo[i] > 3f * ee[i] + 4f) k = 0;                   // far busier in the original (a beard, a pattern removed): not the same
+            same[i] = k;
             if (k <= 0) continue;
             var delta = k * (hpO[i] - hpE[i]);                     // swap the model's fine layer for the original's
             for (var c = 0; c < 3; c++) b[i * 4 + c] = (byte)Math.Clamp(b[i * 4 + c] + delta, 0, 255);
+        }
+        return same;
+    }
+
+    static void BorrowTexture(byte[] a, byte[] b, byte[] mask, float[] same, int w, int h)
+    {
+        int n = w * h;
+        var yo = new float[n]; var yb = new float[n];
+        for (var i = 0; i < n; i++)
+        {
+            yo[i] = (a[i * 4] * 29 + a[i * 4 + 1] * 150 + a[i * 4 + 2] * 77) / 256f;
+            yb[i] = (b[i * 4] * 29 + b[i * 4 + 1] * 150 + b[i * 4 + 2] * 77) / 256f;
+        }
+        var detail = Math.Max(1, Math.Max(w, h) / 900);
+        var hpO = Sub(yo, BlurF(yo, w, h, detail));
+        var hpB = Sub(yb, BlurF(yb, w, h, detail));
+        var B = Math.Max(12, Math.Max(w, h) / 48);              // patch size
+        var reach = Math.Max(w, h) / 3;                          // where donors may come from
+        var add = new float[n]; var wsum = new float[n];
+        var rng = new Random(11);
+        for (var by = 0; by + B <= h; by += B / 2)
+            for (var bx = 0; bx + B <= w; bx += B / 2)
+            {
+                // Only patches that changed, changed in structure, and came out smoother than real texture.
+                double need = 0, eB = 0, mr = 0, mg = 0, mb = 0, sy = 0, syy = 0; var cnt = 0;
+                for (var y = by; y < by + B; y += 2)
+                    for (var x = bx; x < bx + B; x += 2)
+                    {
+                        var i = y * w + x; cnt++;
+                        if (mask[i] > 128 && same[i] < 0.2f) need++;
+                        eB += hpB[i] * hpB[i]; mb += b[i * 4]; mg += b[i * 4 + 1]; mr += b[i * 4 + 2];
+                        var low = yb[i] - hpB[i]; sy += low; syy += low * low;
+                    }
+                if (need < cnt * 0.6) continue;
+                // Only even surfaces (an open cheek, a leg): a patch across lips, an edge or a fold keeps the model's own detail.
+                if (syy / cnt - Math.Pow(sy / cnt, 2) > 60) continue;
+                eB /= cnt; mb /= cnt; mg /= cnt; mr /= cnt;
+
+                int bestX = -1, bestY = -1; double best = double.MaxValue, eD = 0;
+                for (var t = 0; t < 120; t++)
+                {
+                    var dx = bx + rng.Next(-reach, reach); var dy = by + rng.Next(-reach, reach);
+                    if (dx < 0 || dy < 0 || dx + B > w || dy + B > h) continue;
+                    double cr = 0, cg = 0, cb = 0, e = 0, peak = 0; var clean = true;
+                    for (var y = dy; y < dy + B && clean; y += 3)
+                        for (var x = dx; x < dx + B; x += 3)
+                        {
+                            var i = y * w + x;
+                            if (mask[i] > 0) { clean = false; break; }   // donors only from untouched original
+                            cb += a[i * 4]; cg += a[i * 4 + 1]; cr += a[i * 4 + 2]; e += hpO[i] * hpO[i]; peak = Math.Max(peak, Math.Abs(hpO[i]));
+                        }
+                    if (!clean) continue;
+                    var m = Math.Pow((B + 2) / 3, 2);
+                    var dist = Math.Pow(cr / m - mr, 2) + Math.Pow(cg / m - mg, 2) + Math.Pow(cb / m - mb, 2);
+                    // Skin texture is fine and even; hair strands and edges show as a few strong peaks. Among donors of the right
+                    // color, take the most even one.
+                    if (dist > 40 * 40 * 3) continue;
+                    var score = peak / Math.Sqrt(e / m + 0.01) + dist / 1500;
+                    if (score < best) { best = score; bestX = dx; bestY = dy; eD = e / m; }
+                }
+                // A donor of similar color (skin with skin), clearly more textured than what the model drew.
+                if (bestX < 0 || best > 6 || eD < eB * 1.2) continue;
+                // Uncorrelated textures add in energy: this much brings the patch up to the donor's real texture level.
+                var strength = (float)Math.Clamp(Math.Sqrt(1 - eB / eD), 0, 1);
+                for (var y = 0; y < B; y++)
+                    for (var x = 0; x < B; x++)
+                    {
+                        var wy = MathF.Sin(MathF.PI * (y + 0.5f) / B); var wx = MathF.Sin(MathF.PI * (x + 0.5f) / B);
+                        var wt = wx * wx * wy * wy;                    // overlapping soft windows: no seams
+                        var i = (by + y) * w + bx + x;
+                        var lim = 2.2f * MathF.Sqrt((float)eD);           // soften any remaining strong line
+                        add[i] += wt * strength * Math.Clamp(hpO[(bestY + y) * w + bestX + x], -lim, lim);
+                        wsum[i] += wt;
+                    }
+            }
+        for (var i = 0; i < n; i++)
+        {
+            if (wsum[i] <= 0.05f || mask[i] == 0) continue;
+            var d = add[i] / wsum[i] * (mask[i] / 255f);
+            for (var c = 0; c < 3; c++) b[i * 4 + c] = (byte)Math.Clamp(b[i * 4 + c] + d, 0, 255);
         }
     }
 
