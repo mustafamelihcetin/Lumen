@@ -1,6 +1,6 @@
 # Publishes self-contained Lumen (no .NET install needed, ReadyToRun for fast start) and builds the installer.
 # Output: artifacts\Lumen-Setup-<version>.exe
-param([string]$Version = "1.0.0", [string]$Iscc = "")
+param([string]$Version = "1.0.1", [string]$Iscc = "")
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\.."
 $pub = Join-Path $root "artifacts\publish"
