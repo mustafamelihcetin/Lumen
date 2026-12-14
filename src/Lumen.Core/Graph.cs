@@ -109,6 +109,35 @@ public static class Graph
 
     public const int MaxRefs = 3;
 
+    /// <summary>
+    /// Texture pass after an edit: Z-Image redraws only fine detail (pores, stubble, fabric) over the edited picture at low
+    /// denoise. Shapes, faces and light stay; the smooth, painted look of the edit model goes.
+    /// </summary>
+    public static JsonObject BuildTexture(string image, string text, long seed, double denoise = 0.3)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(image);
+        static JsonArray Link(string node) => [node, 0];
+        static JsonObject Node(string type, JsonObject inputs) => new() { ["class_type"] = type, ["inputs"] = inputs };
+        return new JsonObject
+        {
+            ["1"] = Node("UNETLoader", new() { ["unet_name"] = "z_image_turbo_bf16.safetensors", ["weight_dtype"] = "default" }),
+            ["2"] = Node("CLIPLoader", new() { ["clip_name"] = "qwen_3_4b.safetensors", ["type"] = "lumina2", ["device"] = "default" }),
+            ["3"] = Node("VAELoader", new() { ["vae_name"] = "ae.safetensors" }),
+            ["4"] = Node("ModelSamplingAuraFlow", new() { ["shift"] = 3, ["model"] = Link("1") }),
+            ["5"] = Node("CLIPTextEncode", new() { ["text"] = text.Trim(), ["clip"] = Link("2") }),
+            ["6"] = Node("ConditioningZeroOut", new() { ["conditioning"] = Link("5") }),
+            ["44"] = Node("LoadImage", new() { ["image"] = image }),
+            ["23"] = Node("VAEEncode", new() { ["pixels"] = Link("44"), ["vae"] = Link("3") }),
+            ["8"] = Node("KSampler", new()
+            {
+                ["seed"] = seed, ["steps"] = 8, ["cfg"] = 1, ["sampler_name"] = "res_multistep", ["scheduler"] = "simple", ["denoise"] = denoise,
+                ["model"] = Link("4"), ["positive"] = Link("5"), ["negative"] = Link("6"), ["latent_image"] = Link("23"),
+            }),
+            ["9"] = Node("VAEDecode", new() { ["samples"] = Link("8"), ["vae"] = Link("3") }),
+            [OutputNode] = Node("PreviewImage", new() { ["images"] = Link("9") }),
+        };
+    }
+
     public const string CutoutModel = "birefnet.safetensors";
 
     /// <summary>Background removed for real: BiRefNet finds the subject, the rest becomes transparent (PNG with alpha).</summary>

@@ -320,4 +320,13 @@ public class OptionTests
         Assert.StartsWith("Edit image 1. Image 2 is a reference.", Prompting.PutInto("at night"));
         Assert.True(Prompting.IsInto("INTO")); Assert.False(Prompting.IsInto("EDIT")); Assert.False(Prompting.IsInto("INTO or EDIT"));
     }
+
+    [Fact]
+    public void TexturePass_IsALightRedrawOfTheEditedPicture()
+    {
+        var g = Graph.BuildTexture("lumen/a.png", Prompting.Texture("A man in a blue shirt."), 1, 0.35);
+        Assert.Equal(0.35, (double)g["8"]!["inputs"]!["denoise"]!);
+        Assert.Equal("VAEEncode", (string?)g["23"]!["class_type"]);
+        Assert.Contains("visible pores", Prompting.Texture("x"));
+    }
 }

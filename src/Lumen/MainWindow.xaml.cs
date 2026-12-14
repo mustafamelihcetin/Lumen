@@ -521,12 +521,34 @@ public partial class MainWindow : Window
             });
             // A local edit keeps every untouched pixel of the original; any edit gets the original's grain back.
             var autoKeep = !editScene && !request.Upscale && !request.Cutout;
+            // Edits come out smooth; a light Z-Image pass redraws real fine detail (pores, stubble, fabric) over them.
+            var texturize = graph.ContainsKey("40") && client.CanSee;
+            async Task<IReadOnlyList<byte[]>> Texture(IReadOnlyList<byte[]> ps)
+            {
+                if (!texturize) return ps;
+                var outList = new List<byte[]>();
+                foreach (var p in ps)
+                {
+                    string? name = null;
+                    try
+                    {
+                        answer.Status = "Ten ve doku işleniyor…";
+                        name = await client.UploadAsync(p, run.Token);
+                        var description = Prompting.Clean(await client.WriteAsync(Prompting.Describe, run.Token, name));
+                        var tex = await client.GenerateAsync(Graph.BuildTexture(name, Prompting.Texture(description), seed, 0.35), progress, run.Token);
+                        outList.Add(tex.Count > 0 ? tex[0] : p);
+                    }
+                    catch (ComfyException) { outList.Add(p); }
+                    finally { if (name is not null) Engine.Forget(name); }
+                }
+                return outList;
+            }
             Task<IReadOnlyList<byte[]>> Limit(IReadOnlyList<byte[]> ps)
             {
                 var src = request.Upscale || request.Cutout ? null : answer.Source; var m = request.Mask;
                 return Task.Run(() => LimitTo(ps, src, m, autoKeep));
             }
-            var pictures = await Limit(await client.GenerateAsync(graph, progress, run.Token, preview));
+            var pictures = await Limit(await Texture(await client.GenerateAsync(graph, progress, run.Token, preview)));
 
             // Control: the vision writer looks at the result. If it misses the request, say what is missing and draw once more.
             if (client.CanSee && !request.Upscale && !request.Cutout && request.Prompt.Length > 0 && pictures.Count > 0
@@ -539,7 +561,7 @@ public partial class MainWindow : Window
                 seed = Random.Shared.NextInt64(1, 1L << 48);
                 answer.Preview = null;
                 drawClock.Restart();
-                var again = await Limit(await client.GenerateAsync(make(fixedText, seed), progress, run.Token, preview));
+                var again = await Limit(await Texture(await client.GenerateAsync(make(fixedText, seed), progress, run.Token, preview)));
                 if (again.Count > 0)
                 {
                     pictures = again; answer.English = fixedText; answer.Seed = seed;

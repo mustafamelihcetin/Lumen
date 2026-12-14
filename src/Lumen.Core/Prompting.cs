@@ -88,6 +88,15 @@ public static partial class Prompting
         "scene's own light and shadows so they truly stand in it." + (wish.Length > 0 ? " The user's wish: " + wish.Trim().TrimEnd('.', ' ') + "." : "") +
         " Everything else stays exactly as in image 1. A real photograph: natural skin with pores and fine texture, no smoothing, no plastic look.";
 
+    /// <summary>Asked of the vision writer about an edited picture: a plain photographic description for the texture pass.</summary>
+    public const string Describe =
+        "Describe this photo in one English sentence as a photographer would: subject, clothing, setting, light. No opinions, no quotes.";
+
+    /// <summary>The texture pass prompt: what is in the picture, and what real photographic detail looks like.</summary>
+    public static string Texture(string description) =>
+        "Unretouched photograph. " + description.Trim().TrimEnd('.', ' ') + ". Real skin texture with visible pores, fine hair and natural " +
+        "imperfections, real fabric weave, natural film grain, sharp focus. No smoothing, no airbrushing, no plastic look.";
+
     public static bool IsScene(string reply) => reply.Contains("SCENE", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What must stay, for each kind of edit. Written once here so it is always right, never left to the model.</summary>
