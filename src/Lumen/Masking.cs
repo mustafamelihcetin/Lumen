@@ -190,7 +190,8 @@ static class Masking
                     }
                 if (need < cnt * 0.6) continue;
                 // Only even surfaces (an open cheek, a leg): a patch across lips, an edge or a fold keeps the model's own detail.
-                if (syy / cnt - Math.Pow(sy / cnt, 2) > 60) continue;
+                // Shading across a jaw is fine; only a hard edge (strong change of tone inside the patch) is skipped.
+                if (syy / cnt - Math.Pow(sy / cnt, 2) > 400) continue;
                 eB /= cnt; mb /= cnt; mg /= cnt; mr /= cnt;
 
                 int bestX = -1, bestY = -1; double best = double.MaxValue, eD = 0;
@@ -211,12 +212,12 @@ static class Masking
                     var dist = Math.Pow(cr / m - mr, 2) + Math.Pow(cg / m - mg, 2) + Math.Pow(cb / m - mb, 2);
                     // Skin texture is fine and even; hair strands and edges show as a few strong peaks. Among donors of the right
                     // color, take the most even one.
-                    if (dist > 40 * 40 * 3) continue;
+                    if (dist > 22 * 22 * 3) continue;                     // close color only: skin with skin, never lips or hair
                     var score = peak / Math.Sqrt(e / m + 0.01) + dist / 1500;
                     if (score < best) { best = score; bestX = dx; bestY = dy; eD = e / m; }
                 }
                 // A donor of similar color (skin with skin), clearly more textured than what the model drew.
-                if (bestX < 0 || best > 6 || eD < eB * 1.2) continue;
+                if (bestX < 0 || best > 7 || eD < eB * 1.1) continue;
                 // Uncorrelated textures add in energy: this much brings the patch up to the donor's real texture level.
                 var strength = (float)Math.Clamp(Math.Sqrt(1 - eB / eD), 0, 1);
                 for (var y = 0; y < B; y++)
