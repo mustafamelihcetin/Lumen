@@ -94,9 +94,11 @@ public static partial class Prompting
     public static string Keep(bool scene) => scene
         ? " Keep the same person: identical face, identity, hairstyle, body shape and clothing. Change pose, framing and camera as the request needs, " +
           "and relight the person with the new scene's own light, with matching shadows, color, perspective and scale, so they truly stand in it. " +
-          "A real photograph: natural skin with pores and fine texture, real fabric texture, no smoothing, no plastic or airbrushed look."
+          "A real photograph: natural skin with pores and fine texture, real fabric texture, no smoothing, no plastic or airbrushed look. " +
+          "Skin that becomes visible matches the person's nearby skin: same tone, pores, fine hair and natural shading."
         : " Keep everything else exactly as in the photo: the same people, faces, identity, pose, framing, lighting and colors. " +
-          "A real photograph: natural skin with pores and fine texture, real material texture, no smoothing, no plastic or airbrushed look.";
+          "A real photograph: natural skin with pores and fine texture, real material texture, no smoothing, no plastic or airbrushed look. " +
+          "Skin that becomes visible matches the person's nearby skin: same tone, pores, fine hair and natural shading.";
 
     /// <summary>One small question with a one-word answer: does the message change the last picture, or ask for a new one?</summary>
     public static string Decide(string previous, string message) =>
